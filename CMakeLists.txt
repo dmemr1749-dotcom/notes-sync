@@ -142,6 +142,8 @@ set(SOURCES
     ${PROJECT_SOURCE_DIR}/src/listviewlogic.h
     ${PROJECT_SOURCE_DIR}/src/lqtutils_enum.h
     ${PROJECT_SOURCE_DIR}/src/main.cpp
+    ${PROJECT_SOURCE_DIR}/src/markdownstorage.cpp
+    ${PROJECT_SOURCE_DIR}/src/markdownstorage.h
     ${PROJECT_SOURCE_DIR}/src/mainwindow.cpp
     ${PROJECT_SOURCE_DIR}/src/mainwindow.h
     ${PROJECT_SOURCE_DIR}/src/nodedata.cpp
