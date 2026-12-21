@@ -1600,15 +1600,22 @@ void MainWindow::setupDatabases()
     m_dbThread = new QThread;
     m_dbThread->setObjectName(QStringLiteral("dbThread"));
     m_dbManager->moveToThread(m_dbThread);
+    const QString markdownFolderPath = m_settingsDatabase->value(QStringLiteral("markdownFolderPath"), QString()).toString();
     connect(m_dbThread, &QThread::started, this, [=]() {
         setTheme(m_currentTheme);
         emit requestOpenDBManager(noteDBFilePath, doCreate);
         if (needMigrateFromV1_5_0) {
             emit requestMigrateNotesFromV1_5_0(dir.path() + QDir::separator() + QStringLiteral("oldNotes.db"));
         }
+        if (!markdownFolderPath.isEmpty()) {
+            emit requestSetMarkdownFolder(markdownFolderPath, false);
+        }
     });
     connect(this, &MainWindow::requestOpenDBManager, m_dbManager, &DBManager::onOpenDBManagerRequested, Qt::QueuedConnection);
     connect(this, &MainWindow::requestMigrateNotesFromV1_5_0, m_dbManager, &DBManager::onMigrateNotesFrom1_5_0Requested, Qt::QueuedConnection);
+    connect(this, &MainWindow::requestSetMarkdownFolder, m_dbManager, &DBManager::onSetMarkdownFolderRequested, Qt::QueuedConnection);
+    connect(this, &MainWindow::requestSyncMarkdownFolder, m_dbManager, &DBManager::onSyncMarkdownFolderRequested, Qt::QueuedConnection);
+    connect(m_dbManager, &DBManager::markdownFolderSynced, this, [this]() { emit requestNodesTree(); }, Qt::QueuedConnection);
     connect(m_dbThread, &QThread::finished, m_dbManager, &QObject::deleteLater);
     m_dbThread->start();
 }
@@ -2039,6 +2046,34 @@ void MainWindow::setupGlobalSettingsMenu()
                 emit requestChangeDatabasePath(newDbPath);
             }
         }
+    });
+
+    // Markdown folder sync actions
+    QAction *setMarkdownFolderAction = m_mainMenu.addAction(tr("Set &Markdown sync folder..."));
+    QAction *syncMarkdownNowAction = m_mainMenu.addAction(tr("S&ync Markdown folder now"));
+    QAction *disableMarkdownSyncAction = m_mainMenu.addAction(tr("&Disable Markdown sync"));
+    const bool hasMarkdownFolder = !m_settingsDatabase->value(QStringLiteral("markdownFolderPath"), QString()).toString().isEmpty();
+    syncMarkdownNowAction->setEnabled(hasMarkdownFolder);
+    disableMarkdownSyncAction->setEnabled(hasMarkdownFolder);
+    connect(setMarkdownFolderAction, &QAction::triggered, this, [this, syncMarkdownNowAction, disableMarkdownSyncAction]() {
+        const QString currentDir = m_settingsDatabase->value(QStringLiteral("markdownFolderPath"), QDir::homePath()).toString();
+        const QString selectedDir = QFileDialog::getExistingDirectory(this, tr("Select Markdown Sync Folder"), currentDir);
+        if (!selectedDir.isEmpty()) {
+            m_noteEditorLogic->closeEditor();
+            m_settingsDatabase->setValue(QStringLiteral("markdownFolderPath"), selectedDir);
+            m_settingsDatabase->sync();
+            syncMarkdownNowAction->setEnabled(true);
+            disableMarkdownSyncAction->setEnabled(true);
+            emit requestSetMarkdownFolder(selectedDir, true);
+        }
+    });
+    connect(syncMarkdownNowAction, &QAction::triggered, this, [this]() { emit requestSyncMarkdownFolder(); });
+    connect(disableMarkdownSyncAction, &QAction::triggered, this, [this, syncMarkdownNowAction, disableMarkdownSyncAction]() {
+        m_settingsDatabase->remove(QStringLiteral("markdownFolderPath"));
+        m_settingsDatabase->sync();
+        syncMarkdownNowAction->setEnabled(false);
+        disableMarkdownSyncAction->setEnabled(false);
+        emit requestSetMarkdownFolder(QString(), false);
     });
 
     // About Notes
@@ -2590,6 +2625,9 @@ void MainWindow::quitApplication()
     m_settingsDatabase->sync();
 
     m_noteEditorLogic->closeEditor();
+    if (m_dbManager != nullptr) {
+        QMetaObject::invokeMethod(m_dbManager, "flushMarkdownSync", Qt::BlockingQueuedConnection);
+    }
 
     QCoreApplication::quit();
 }

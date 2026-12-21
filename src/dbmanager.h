@@ -11,6 +11,8 @@
 #include <QVector>
 #include <QTextDocument>
 
+class MarkdownStorage;
+
 struct NodeTagTreeData
 {
     QVector<NodeData> nodeTreeData;
@@ -48,6 +50,7 @@ public:
     Q_INVOKABLE FolderListType getFolderList();
     void exportNotes(const QString &baseExportPath, const QString &extension);
     void addNotesToNewImportedFolder(const QList<QPair<QString, QDateTime>> &fileDatas);
+    Q_INVOKABLE void flushMarkdownSync();
 
 private:
     void open(const QString &path, bool doCreate = false);
@@ -56,6 +59,7 @@ private:
     bool isNodeExist(const NodeData &node);
     QString m_dbpath;
     QSqlDatabase m_db;
+    MarkdownStorage *m_markdownStorage;
 
     QVector<NodeData> getAllFolders();
     QVector<TagData> getAllTagInfo();
@@ -84,6 +88,7 @@ signals:
     void showErrorMessage(const QString &title, const QString &content);
     void childNotesCountUpdatedTag(int tagId, int childCount);
     void childNotesCountUpdatedFolder(int folderId, const QString &path, int childCount);
+    void markdownFolderSynced();
 
 public slots:
     void onNodeTagTreeRequested();
@@ -98,6 +103,8 @@ public slots:
     void onMigrateTrashFrom0_9_0Requested(QVector<NodeData> &noteList);
     void onMigrateNotesFrom1_5_0Requested(const QString &fileName);
     void onChangeDatabasePathRequested(const QString &newPath);
+    void onSetMarkdownFolderRequested(const QString &folderPath, bool resetIndex);
+    void onSyncMarkdownFolderRequested();
 
     int addNode(const NodeData &node);
 

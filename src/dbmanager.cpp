@@ -1,4 +1,5 @@
 #include "dbmanager.h"
+#include "markdownstorage.h"
 #include <QtSql/QSqlQuery>
 #include <QTimeZone>
 #include <QDateTime>
@@ -16,8 +17,12 @@
  * \brief DBManager::DBManager
  * \param parent
  */
-DBManager::DBManager(QObject *parent) : QObject(parent)
+DBManager::DBManager(QObject *parent) : QObject(parent), m_markdownStorage(new MarkdownStorage(this))
 {
+    connect(m_markdownStorage, &MarkdownStorage::externalChangesSynced, this, [this]() {
+        recalculateChildNotesCount();
+        emit markdownFolderSynced();
+    });
     qRegisterMetaType<QList<NodeData *>>("QList<NodeData*>");
     qRegisterMetaType<QVector<NodeData>>("QVector<NodeData>");
     qRegisterMetaType<NodeTagTreeData>("NodeTagTreeData");
@@ -44,6 +49,9 @@ void DBManager::open(const QString &path, bool doCreate)
 
     if (doCreate) {
         createTables();
+    }
+    if (m_markdownStorage != nullptr) {
+        m_markdownStorage->attachDatabase(m_db);
     }
     recalculateChildNotesCount();
 }
@@ -361,6 +369,9 @@ int DBManager::addNode(const NodeData &node)
     if (node.nodeType() == NodeData::Type::Note) {
         increaseChildNotesCountFolder(node.parentId());
         increaseChildNotesCountFolder(ROOT_FOLDER_ID);
+    }
+    if (m_markdownStorage != nullptr && m_markdownStorage->isEnabled()) {
+        m_markdownStorage->onNodeAdded(nodeId, node);
     }
     return nodeId;
 }
@@ -853,6 +864,9 @@ void DBManager::renameNode(int id, const QString &newName)
     if (!query.exec()) {
         qDebug() << __FUNCTION__ << __LINE__ << query.lastError();
     }
+    if (m_markdownStorage != nullptr && m_markdownStorage->isEnabled()) {
+        m_markdownStorage->onNodeRenamed(id, newName);
+    }
 }
 
 void DBManager::renameTag(int id, const QString &newName)
@@ -912,6 +926,9 @@ void DBManager::removeNote(const NodeData &note)
         }
         if (note.nodeType() == NodeData::Type::Note) {
             decreaseChildNotesCountFolder(TRASH_FOLDER_ID);
+        }
+        if (m_markdownStorage != nullptr && m_markdownStorage->isEnabled()) {
+            m_markdownStorage->onNoteRemovedPermanently(note.id());
         }
     } else {
         auto trashFolder = getNode(TRASH_FOLDER_ID);
@@ -977,7 +994,11 @@ bool DBManager::updateNoteContent(const NodeData &note)
     if (!query.exec()) {
         qDebug() << __FUNCTION__ << __LINE__ << query.lastError();
     }
-    return (query.numRowsAffected() == 1);
+    const bool updated = (query.numRowsAffected() == 1);
+    if (updated && m_markdownStorage != nullptr && m_markdownStorage->isEnabled()) {
+        m_markdownStorage->onNoteContentUpdated(note);
+    }
+    return updated;
 }
 
 QList<NodeData> DBManager::readOldNBK(const QString &fileName)
@@ -1170,6 +1191,9 @@ void DBManager::moveFolderToTrash(const NodeData &node)
     if (!status) {
         qDebug() << __FUNCTION__ << __LINE__ << query.lastError();
     }
+    if (m_markdownStorage != nullptr && m_markdownStorage->isEnabled()) {
+        m_markdownStorage->onFolderDeleted(node.id());
+    }
 }
 
 FolderListType DBManager::getFolderList()
@@ -1288,6 +1312,9 @@ void DBManager::moveNode(int nodeId, const NodeData &target)
             }
         }
         increaseChildNotesCountFolder(target.id());
+    }
+    if (m_markdownStorage != nullptr && m_markdownStorage->isEnabled()) {
+        m_markdownStorage->onNodeMoved(nodeId, target.id());
     }
 }
 
@@ -2494,6 +2521,41 @@ void DBManager::onMigrateNotesFrom1_5_0Requested(const QString &fileName)
     }
     QSqlDatabase::removeDatabase(OUTSIDE_DATABASE_NAME);
     recalculateChildNotesCount();
+}
+
+void DBManager::flushMarkdownSync()
+{
+    if (m_markdownStorage != nullptr) {
+        m_markdownStorage->flushPendingWrites();
+    }
+}
+
+void DBManager::onSetMarkdownFolderRequested(const QString &folderPath, bool resetIndex)
+{
+    if (m_markdownStorage == nullptr) {
+        return;
+    }
+    if (folderPath.trimmed().isEmpty()) {
+        m_markdownStorage->disable();
+        return;
+    }
+    const bool changed = m_markdownStorage->setRootFolder(folderPath, resetIndex);
+    if (changed) {
+        recalculateChildNotesCount();
+        emit markdownFolderSynced();
+    }
+}
+
+void DBManager::onSyncMarkdownFolderRequested()
+{
+    if (m_markdownStorage == nullptr || !m_markdownStorage->isEnabled()) {
+        return;
+    }
+    m_markdownStorage->flushPendingWrites();
+    if (m_markdownStorage->syncFromDisk()) {
+        recalculateChildNotesCount();
+        emit markdownFolderSynced();
+    }
 }
 
 void DBManager::onChangeDatabasePathRequested(const QString &newPath)

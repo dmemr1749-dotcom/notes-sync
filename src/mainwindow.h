@@ -366,6 +366,8 @@ signals:
     void requestMigrateTrashFromV0_9_0(QVector<NodeData> &noteList);
     void requestMigrateNotesFromV1_5_0(const QString &path);
     void requestChangeDatabasePath(const QString &newPath);
+    void requestSetMarkdownFolder(const QString &folderPath, bool resetIndex);
+    void requestSyncMarkdownFolder();
     void themeChanged(QVariant theme);
     void platformSet(QVariant platform);
     void qtVersionSet(QVariant qtVersion);
