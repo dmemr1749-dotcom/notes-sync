@@ -55,6 +55,22 @@ jobs:
           cache: true
           arch: win64_msvc2019_64
 
+      - name: Fix Qt 6.4.3 stdext compatibility with newer MSVC STL
+        run: |
+          $qtInc = Join-Path $env:Qt6_DIR "include\QtCore"
+          if (-not (Test-Path $qtInc)) {
+              $found = Get-ChildItem -Path "$env:GITHUB_WORKSPACE\..\Qt" -Filter "qcompilerdetection.h" -Recurse | Select-Object -First 1
+              if ($found) { $qtInc = $found.DirectoryName }
+          }
+          Write-Host "Patching QtCore headers in: $qtInc"
+          $hdr = Join-Path $qtInc "qcompilerdetection.h"
+          if (Test-Path $hdr) {
+              $content = Get-Content -Path $hdr -Raw
+              $patched = $content -replace '#(\s*)define\s+QT_MAKE_CHECKED_ARRAY_ITERATOR\([^)]*\)\s+stdext::make_checked_array_iterator[^\r\n]*', '#$1define QT_MAKE_CHECKED_ARRAY_ITERATOR(x, N) (x)'
+              Set-Content -Path $hdr -Value $patched -NoNewline
+              Write-Host "Patched qcompilerdetection.h successfully."
+          }
+
       # Details about this OpenSSL build: https://kb.firedaemon.com/support/solutions/articles/4000121705
       # TODO: Remove/tweak this step if/when we get rid of the x86 build or upgrade to Qt 6.5+.
       - name: Download OpenSSL 1.x binaries from FireDaemon
